@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hajri Book</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, sans-serif; }
+    body { margin: 0; background: #f3f4f6; color: #111827; padding-bottom: 40px; }
+    .header { background: #1e3a8a; color: white; padding: 16px; display: flex; justify-content: space-between; align-items: center; }
+    .container { max-width: 500px; margin: 16px auto; padding: 0 12px; }
+    .card { background: white; border-radius: 12px; padding: 16px; margin-bottom: 14px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    input, select { width: 100%; padding: 10px; margin: 6px 0 12px; border: 1px solid #d1d5db; border-radius: 8px; font-size: 15px; }
+    button { width: 100%; padding: 11px; border: none; border-radius: 8px; background: #1e3a8a; color: white; font-weight: 600; font-size: 15px; cursor: pointer; }
+    button.share-btn { background: #16a34a; margin-top: 10px; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+    .tab { flex: 1; padding: 10px; text-align: center; background: #e5e7eb; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    .tab.active { background: #1e3a8a; color: white; }
+    .hajri-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 8px; }
+    .h-btn { padding: 8px 4px; font-size: 13px; background: #e5e7eb; color: #111827; border-radius: 6px; border: 1px solid #cbd5e1; }
+    .h-btn.selected { background: #2563eb; color: white; border-color: #1d4ed8; }
+    .h-btn.chhutti.selected { background: #dc2626; color: white; border-color: #b91c1c; }
+    .hidden { display: none; }
+    .row { display: flex; justify-content: space-between; align-items: center; }
+  </style>
+</head>
+<body>
+
+<div class="header">
+  <h3 style="margin:0;">📒 Hajri Book</h3>
+  <button id="logoutBtn" class="hidden" style="width:auto; padding:6px 12px; background:#dc2626; font-size:13px;" onclick="logout()">Logout</button>
+</div>
+
+<!-- AUTH SCREEN (LOGIN & REGISTER) -->
+<div id="authScreen" class="container">
+  <div class="tabs">
+    <div id="loginTab" class="tab active" onclick="switchAuth('login')">Login</div>
+    <div id="regTab" class="tab" onclick="switchAuth('register')">Register</div>
+  </div>
+
+  <div class="card">
+    <label>Email ID</label>
+    <input type="email" id="emailInput" placeholder="apnaemail@gmail.com" />
+
+    <!-- Developer Code sirf Register mein dikhega, koi Hint nahi -->
+    <div id="devCodeBox" class="hidden">
+      <label>Developer Code</label>
+      <input type="password" id="devCodeInput" placeholder="Enter Developer Code" />
+    </div>
+
+    <button id="sendOtpBtn" onclick="sendOTP()">OTP Bhejen</button>
+
+    <div id="otpBox" class="hidden" style="margin-top:14px;">
+      <label>Email OTP Dalein</label>
+      <input type="text" id="otpInput" placeholder="OTP Code" />
+      <button onclick="verifyOTP()">Verify & Continue</button>
+    </div>
+  </div>
+</div>
+
+<!-- MAIN APP SCREEN -->
+<div id="appScreen" class="container hidden">
+  <!-- Add Labour -->
+  <div class="card">
+    <h4 style="margin:0 0 8px;">+ Naya Labour Jodein</h4>
+    <div style="display:flex; gap:8px;">
+      <input type="text" id="labourName" placeholder="Labour ka naam" style="margin:0;" />
+      <input type="number" id="labourRate" placeholder="Rate (₹)" style="width:110px; margin:0;" />
+    </div>
+    <button style="margin-top:8px;" onclick="addLabour()">Labour Save Karein</button>
+  </div>
+
+  <!-- Date Selector (Edit kisi bhi tarikh ki hajri ke liye) -->
+  <div class="card">
+    <div class="row">
+      <strong>Tarikh Chunein (Edit/Entry):</strong>
+      <input type="date" id="workDate" style="width:auto; margin:0;" onchange="loadData()" />
+    </div>
+  </div>
+
+  <!-- Labour List & Hajri -->
+  <div id="labourList"></div>
+</div>
+
+<script>
+  const SUPABASE_URL = "https://qkucuwrivzibwrltqyyy.supabase.co";
+  const SUPABASE_ANON_KEY = "sb_publishable_y1Q3V3jlcTVv1V4cGYYGqw_f_2b3eZ3";
+  const sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+  let authMode = 'login';
+  let currentUser = null;
+
+  document.getElementById('workDate').valueAsDate = new Date();
+
+  function switchAuth(mode) {
+    authMode = mode;
+    document.getElementById('loginTab').classList.toggle('active', mode === 'login');
+    document.getElementById('regTab').classList.toggle('active', mode === 'register');
+    document.getElementById('devCodeBox').classList.toggle('hidden', mode === 'login');
+    document.getElementById('otpBox').classList.add('hidden');
+  }
+
+  async function sendOTP() {
+    const email = document.getElementById('emailInput').value.trim();
+    if (!email || !email.includes('@')) return alert("Sahi Email ID likhein.");
+
+    if (authMode === 'register') {
+      const code = document.getElementById('devCodeInput').value.trim();
+      if (!code) return alert("Developer Code daalna zaroori hai.");
+
+      const { data: isValid, error } = await sb.rpc('check_dev_code', { input_code: code });
+      if (error || !isValid) {
+        return alert("Galat Developer Code! Registration nahi ho sakta.");
+      }
+    }
+
+    const { error } = await sb.auth.signInWithOtp({
+      email: email,
+      options: { shouldCreateUser: authMode === 'register' }
+    });
+
+    if (error) {
+      alert(authMode === 'login' ? "Email registered nahi hai ya error aayi: " + error.message : error.message);
+    } else {
+      alert("Email par OTP/Code bhej diya gaya hai!");
+      document.getElementById('otpBox').classList.remove('hidden');
+    }
+  }
+
+  async function verifyOTP() {
+    const email = document.getElementById('emailInput').value.trim();
+    const token = document.getElementById('otpInput').value.trim();
+
+    const { data, error } = await sb.auth.verifyOtp({ email, token, type: 'email' });
+    if (error) return alert("Galat OTP: " + error.message);
+
+    currentUser = data.user;
+    showApp();
+  }
+
+  async function logout() {
+    await sb.auth.signOut();
+    location.reload();
+  }
+
+  async function checkSession() {
+    const { data: { session } } = await sb.auth.getSession();
+    if (session) {
+      currentUser = session.user;
+      showApp();
+    }
+  }
+
+  function showApp() {
+    document.getElementById('authScreen').classList.add('hidden');
+    document.getElementById('appScreen').classList.remove('hidden');
+    document.getElementById('logoutBtn').classList.remove('hidden');
+    loadData();
+  }
+
+  async function addLabour() {
+    const name = document.getElementById('labourName').value.trim();
+    const daily_rate = parseFloat(document.getElementById('labourRate').value) || 500;
+    if (!name) return alert("Labour ka naam likhein");
+
+    await sb.from('labours').insert({ user_id: currentUser.id, name, daily_rate });
+    document.getElementById('labourName').value = '';
+    loadData();
+  }
+
+  async function markHajri(labourId, val) {
+    const work_date = document.getElementById('workDate').value;
+    await sb.from('attendance').upsert(
+      { user_id: currentUser.id, labour_id: labourId, work_date, hajri: val },
+      { onConflict: 'labour_id,work_date' }
+    );
+    loadData();
+  }
+
+  async function loadData() {
+    const selectedDate = document.getElementById('workDate').value;
+    const { data: labours } = await sb.from('labours').select('*').order('created_at');
+    const { data: allAtt } = await sb.from('attendance').select('*');
+
+    const container = document.getElementById('labourList');
+    container.innerHTML = '';
+
+    const options = [
+      { label: 'Chhutti (0)', val: 0 },
+      { label: '1 Hajri', val: 1 },
+      { label: '1.5 (Dedh)', val: 1.5 },
+      { label: '2 (Do)', val: 2 },
+      { label: '2.5 (Dhai)', val: 2.5 },
+      { label: '3 (Teen)', val: 3 }
+    ];
+
+    (labours || []).forEach(l => {
+      const labourAtt = (allAtt || []).filter(a => a.labour_id === l.id);
+      const todayEntry = labourAtt.find(a => a.work_date === selectedDate);
+      const totalHajri = labourAtt.reduce((sum, a) => sum + Number(a.hajri), 0);
+      const totalAmount = totalHajri * Number(l.daily_rate);
+
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.innerHTML = `
+        <div class="row">
+          <div>
+            <strong style="font-size:17px;">${l.name}</strong>
+            <div style="font-size:13px; color:#4b5563;">Rate: ₹${l.daily_rate}/hajri</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-weight:700; color:#1e3a8a;">Kul Hajri: ${totalHajri}</div>
+            <div style="font-weight:700; color:#16a34a;">Kul Hisab: ₹${totalAmount}</div>
+          </div>
+        </div>
+
+        <div style="margin-top:10px; font-size:13px; color:#374151;">
+          Tarikh (${selectedDate}) ki hajri chunein ya badlein:
+        </div>
+        <div class="hajri-grid">
+          ${options.map(opt => {
+            const isSelected = todayEntry && Number(todayEntry.hajri) === opt.val;
+            const extraClass = opt.val === 0 ? 'chhutti' : '';
+            return `<button class="h-btn ${extraClass} ${isSelected ? 'selected' : ''}" 
+              onclick="markHajri('${l.id}', ${opt.val})">${opt.label}</button>`;
+          }).join('')}
+        </div>
+
+        <button class="share-btn" onclick="shareHisab('${l.name}', ${l.daily_rate}, ${totalHajri}, ${totalAmount})">
+          📲 Hisab Share Karein (WhatsApp)
+        </button>
+      `;
+      container.appendChild(card);
+    });
+  }
+
+  function shareHisab(name, rate, totalHajri, totalAmount) {
+    const msg = `📒 *Hajri Hisab Vivaran*\n\n👷 Naam: ${name}\n💰 Rozana Rate: ₹${rate}\n📅 Kul Hajri: ${totalHajri}\n💵 Kul Rakam: ₹${totalAmount}\n\n_Hajri Book App_`;
+    if (navigator.share) {
+      navigator.share({ title: 'Hajri Hisab', text: msg });
+    } else {
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+    }
+  }
+
+  checkSession();
+</script>
+</body>
+</html>
